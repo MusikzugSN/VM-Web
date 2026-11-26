@@ -5,14 +5,14 @@ import { ConfigService } from '@vm-utils/services';
 
 export interface Printer {
   name: string;
-  is_default: boolean;
+  istStandard: boolean;
 }
 
 export interface PrintResponse {
-  total: number;
-  successful: number;
-  failed: number;
-  errors: string[];
+  gesamt: number;
+  erfolgreich: number;
+  fehlgeschlagen: number;
+  fehler: string[];
 }
 
 export interface PrintServiceHealth {
@@ -24,7 +24,7 @@ export interface PrintServiceHealth {
   providedIn: 'root',
 })
 export class PrintService {
-  private readonly API_URL = 'http://127.0.0.1:1913/api';
+  private readonly API_URL = 'http://127.0.0.1:8416/api/v1';
   readonly #http = inject(HttpClient);
   readonly #config = inject(ConfigService);
 
@@ -42,16 +42,16 @@ export class PrintService {
       .pipe(map((token) => token.replace(/^"|"$/g, '')));
   }
 
-  printFiles$(
-    printerName: string,
-    files: { url: string; filename: string }[],
-  ): Observable<PrintResponse> {
-    const payload = {
-      printer: printerName,
-      files,
-    };
+  createPrintToken$(musicSheetIds: number[], musicFolderId?: number): Observable<string> {
+    return this.#http
+      .post<{ token: string }>('print/token', { musicSheetIds, musicFolderId })
+      .pipe(map((response) => response.token));
+  }
 
-    return this.#http.post<PrintResponse>(`${this.API_URL}/print`, payload);
+  printByToken$(token: string, printerName: string): Observable<PrintResponse> {
+    return this.#http.post<PrintResponse>(`${this.API_URL}/print/${token}`, {
+      drucker: printerName,
+    });
   }
 
   downloadByToken$(downloadUrl: string): Observable<string> {

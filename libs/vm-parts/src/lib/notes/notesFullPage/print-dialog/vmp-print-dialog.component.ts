@@ -7,6 +7,7 @@ import { ConfigService, Dictionary } from '@vm-utils';
 import { firstValueFrom, map, Observable } from 'rxjs';
 import { PrintService } from './print.service';
 import { SnackbarService } from '@vm-utils/snackbar';
+import { Router } from '@angular/router';
 
 interface PrintDialogData {
   selectedIds?: number[];
@@ -24,6 +25,7 @@ export class VmpPrintDialog extends DialogBase<boolean> {
   readonly #printService = inject(PrintService);
   readonly #config = inject(ConfigService);
   readonly #snackbar = inject(SnackbarService);
+  readonly #router = inject(Router);
 
   filesCount = this.#data?.selectedIds?.length ?? 0;
 
@@ -42,7 +44,7 @@ export class VmpPrintDialog extends DialogBase<boolean> {
 
   selector$ = this.printer$.pipe(
     map((printers) => {
-      const defaultPrinter = printers.find((p) => p.is_default)?.name ?? printers[0]?.name ?? '';
+      const defaultPrinter = printers.find((p) => p.istStandard)?.name ?? printers[0]?.name ?? '';
       if (!this.selectedPrinterName && defaultPrinter) {
         this.selectedPrinterName = defaultPrinter;
       }
@@ -104,6 +106,7 @@ export class VmpPrintDialog extends DialogBase<boolean> {
         }
 
         if (!serviceOk) {
+          this.#snackbar.raiseError('Druckdienst nicht erreichbar');
           super.closeDialog(false);
           return;
         }
@@ -113,19 +116,26 @@ export class VmpPrintDialog extends DialogBase<boolean> {
           return;
         }
 
-        const config = await firstValueFrom(this.#config.config$);
-        const filePath = await firstValueFrom(
-          this.#printService.createPrintUrl$(selectedIds, marschbuch),
-        );
+        try {
+          const token = await firstValueFrom(
+            this.#printService.createPrintToken$(selectedIds, this.#currentFolderId()),
+          );
+          const result = await firstValueFrom(
+            this.#printService.printByToken$(token, this.selectedPrinterName),
+          );
 
-        await firstValueFrom(
-          this.#printService.printFiles$(this.selectedPrinterName, [
-            {
-              url: (config?.backedApiUrl ?? '') + filePath,
-              filename: `druckauftrag_${Date.now()}.pdf`,
-            },
-          ]),
-        );
+          if (result.fehlgeschlagen > 0) {
+            this.#snackbar.raiseError(
+              `${result.fehlgeschlagen} von ${result.gesamt} nicht gedruckt: ${result.fehler.join(', ')}`,
+            );
+          } else {
+            this.#snackbar.raiseSuccess(`${result.erfolgreich} Noten gedruckt`);
+          }
+        } catch {
+          this.#snackbar.raiseError('Drucken fehlgeschlagen. Läuft der Druckdienst?');
+          super.closeDialog(false);
+          return;
+        }
 
         super.closeDialog(true);
         return;
@@ -150,6 +160,11 @@ export class VmpPrintDialog extends DialogBase<boolean> {
     }
 
     this.selectedPrinterName = normalized.toString();
+  }
+
+  #currentFolderId(): number | undefined {
+    const match = this.#router.url.match(/\/scores\/folders\/(\d+)/);
+    return match ? Number(match[1]) : undefined;
   }
 
   #checkboxToBool(value: VmValidFormTypes | VmCheckboxValues): boolean {
